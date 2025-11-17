@@ -120,4 +120,237 @@ graph TD
 # 3. Dengan menggunakan Docker Compose, buatlah streaming replication di PostgresSQL yang bisa menjelaskan sinkronisasi. Tulislah langkah-langkah pengerjaannya dan buat penjelasan secukupnya
 
 ---
+#🏗️ Langkah 1: Struktur Proyek dan File docker-compose.yml
+Buat direktori proyek, lalu buat dua file: docker-compose.yml (untuk mendefinisikan layanan) dan init.sql (untuk membuat pengguna replikasi).
 
+File 1: docker-compose.yml
+File ini mendefinisikan dua layanan PostgreSQL: satu Primary (Master) dan satu Replica (Slave), serta jaringan virtual:
+
+---
+version: '3.8'
+
+services:
+  postgres-primary:
+    container_name: postgres-primary
+    image: postgres:14
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: primary_db
+    ports:
+      - "5432:5432"
+    volumes:
+      # Inisialisasi: Membuat pengguna replikasi dan konfigurasi
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+      # Konfigurasi: Mengaktifkan replikasi streaming
+      - ./primary.conf:/usr/local/etc/postgresql/primary.conf
+    command: postgres -c 'config_file=/usr/local/etc/postgresql/primary.conf'
+    restart: always
+
+  postgres-replica:
+    container_name: postgres-replica
+    image: postgres:14
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: replica_db
+    ports:
+      - "5433:5432"
+    # Mengaitkan ke Primary untuk replikasi
+    depends_on:
+      - postgres-primary
+    # Perintah untuk menjalankan replikasi
+    command: >
+      sh -c 'until pg_isready -h postgres-primary -p 5432; do echo "Waiting for primary..."; sleep 2; done &&
+      rm -rf /var/lib/postgresql/data/* &&
+      pg_basebackup -h postgres-primary -p 5432 -U replicator -D /var/lib/postgresql/data -P -Xs -R &&
+      echo "host primary_db replicator 0.0.0.0/0 trust" >> /var/lib/postgresql/data/pg_hba.conf &&
+      postgres'
+    restart: always
+
+---
+
+Tentu, membuat streaming replication di PostgreSQL menggunakan Docker Compose adalah cara yang efisien untuk mensimulasikan sistem terdistribusi dan menjelaskan sinkronisasi.
+
+Berikut adalah langkah-langkah pengerjaan dan penjelasan mengenai sinkronisasinya.
+
+🏗️ Langkah 1: Struktur Proyek dan File docker-compose.yml
+Buat direktori proyek, lalu buat dua file: docker-compose.yml (untuk mendefinisikan layanan) dan init.sql (untuk membuat pengguna replikasi).
+
+File 1: docker-compose.yml
+File ini mendefinisikan dua layanan PostgreSQL: satu Primary (Master) dan satu Replica (Slave), serta jaringan virtual:
+
+YAML
+
+version: '3.8'
+
+services:
+  postgres-primary:
+    container_name: postgres-primary
+    image: postgres:14
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: primary_db
+    ports:
+      - "5432:5432"
+    volumes:
+      # Inisialisasi: Membuat pengguna replikasi dan konfigurasi
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+      # Konfigurasi: Mengaktifkan replikasi streaming
+      - ./primary.conf:/usr/local/etc/postgresql/primary.conf
+    command: postgres -c 'config_file=/usr/local/etc/postgresql/primary.conf'
+    restart: always
+
+  postgres-replica:
+    container_name: postgres-replica
+    image: postgres:14
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: replica_db
+    ports:
+      - "5433:5432"
+    # Mengaitkan ke Primary untuk replikasi
+    depends_on:
+      - postgres-primary
+    # Perintah untuk menjalankan replikasi
+    command: >
+      sh -c 'until pg_isready -h postgres-primary -p 5432; do echo "Waiting for primary..."; sleep 2; done &&
+      rm -rf /var/lib/postgresql/data/* &&
+      pg_basebackup -h postgres-primary -p 5432 -U replicator -D /var/lib/postgresql/data -P -Xs -R &&
+      echo "host primary_db replicator 0.0.0.0/0 trust" >> /var/lib/postgresql/data/pg_hba.conf &&
+      postgres'
+    restart: always
+
+---
+#File 2: init.sql (Diperlukan Primary)
+File ini membuat pengguna khusus yang hanya digunakan untuk tugas replikasi.
+
+-- Membuat pengguna yang digunakan untuk replikasi
+CREATE USER replicator WITH REPLICATION ENCRYPTED PASSWORD 'replicator_password';
+
+-- Mengizinkan koneksi dari subnet docker (tidak wajib, tapi baik untuk kejelasan)
+ALTER SYSTEM SET listen_addresses TO '*';
+
+-- Konfigurasi wal_level minimum untuk replikasi
+ALTER SYSTEM SET wal_level TO 'replica';
+ALTER SYSTEM SET max_wal_senders TO '10';
+ALTER SYSTEM SET hot_standby TO 'on';
+SELECT pg_reload_conf();
+
+---
+
+#File 3: primary.conf (Konfigurasi Primary)
+# Konfigurasi dasar untuk Primary
+listen_addresses = '*'
+port = 5432
+
+# Logging
+log_destination = 'stderr'
+logging_collector = on
+log_directory = 'log'
+log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'
+
+# Konfigurasi Replikasi
+wal_level = replica
+max_wal_senders = 10 
+hot_standby = on
+# Menentukan klien mana yang dapat terhubung sebagai replika (semua dari subnet Docker)
+host primary_db replicator 0.0.0.0/0 trust
+host replication replicator 0.0.0.0/0 trust
+
+---
+
+Tentu, membuat streaming replication di PostgreSQL menggunakan Docker Compose adalah cara yang efisien untuk mensimulasikan sistem terdistribusi dan menjelaskan sinkronisasi.
+
+Berikut adalah langkah-langkah pengerjaan dan penjelasan mengenai sinkronisasinya.
+
+🏗️ Langkah 1: Struktur Proyek dan File docker-compose.yml
+Buat direktori proyek, lalu buat dua file: docker-compose.yml (untuk mendefinisikan layanan) dan init.sql (untuk membuat pengguna replikasi).
+
+File 1: docker-compose.yml
+File ini mendefinisikan dua layanan PostgreSQL: satu Primary (Master) dan satu Replica (Slave), serta jaringan virtual:
+
+YAML
+
+version: '3.8'
+
+services:
+  postgres-primary:
+    container_name: postgres-primary
+    image: postgres:14
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: primary_db
+    ports:
+      - "5432:5432"
+    volumes:
+      # Inisialisasi: Membuat pengguna replikasi dan konfigurasi
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+      # Konfigurasi: Mengaktifkan replikasi streaming
+      - ./primary.conf:/usr/local/etc/postgresql/primary.conf
+    command: postgres -c 'config_file=/usr/local/etc/postgresql/primary.conf'
+    restart: always
+
+  postgres-replica:
+    container_name: postgres-replica
+    image: postgres:14
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: replica_db
+    ports:
+      - "5433:5432"
+    # Mengaitkan ke Primary untuk replikasi
+    depends_on:
+      - postgres-primary
+    # Perintah untuk menjalankan replikasi
+    command: >
+      sh -c 'until pg_isready -h postgres-primary -p 5432; do echo "Waiting for primary..."; sleep 2; done &&
+      rm -rf /var/lib/postgresql/data/* &&
+      pg_basebackup -h postgres-primary -p 5432 -U replicator -D /var/lib/postgresql/data -P -Xs -R &&
+      echo "host primary_db replicator 0.0.0.0/0 trust" >> /var/lib/postgresql/data/pg_hba.conf &&
+      postgres'
+    restart: always
+File 2: init.sql (Diperlukan Primary)
+File ini membuat pengguna khusus yang hanya digunakan untuk tugas replikasi.
+
+SQL
+
+-- Membuat pengguna yang digunakan untuk replikasi
+CREATE USER replicator WITH REPLICATION ENCRYPTED PASSWORD 'replicator_password';
+
+-- Mengizinkan koneksi dari subnet docker (tidak wajib, tapi baik untuk kejelasan)
+ALTER SYSTEM SET listen_addresses TO '*';
+
+-- Konfigurasi wal_level minimum untuk replikasi
+ALTER SYSTEM SET wal_level TO 'replica';
+ALTER SYSTEM SET max_wal_senders TO '10';
+ALTER SYSTEM SET hot_standby TO 'on';
+SELECT pg_reload_conf();
+File 3: primary.conf (Konfigurasi Primary)
+File konfigurasi khusus untuk Primary, memastikan replikasi diaktifkan.
+
+Cuplikan kode
+
+# Konfigurasi dasar untuk Primary
+listen_addresses = '*'
+port = 5432
+
+# Logging
+log_destination = 'stderr'
+logging_collector = on
+log_directory = 'log'
+log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'
+
+# Konfigurasi Replikasi
+wal_level = replica
+max_wal_senders = 10 
+hot_standby = on
+# Menentukan klien mana yang dapat terhubung sebagai replika (semua dari subnet Docker)
+host primary_db replicator 0.0.0.0/0 trust
+host replication replicator 0.0.0.0/0 trust
+🛠️ Langkah 2: Menjalankan Replikasi
+Jalankan Docker Compose dari direktori yang berisi tiga file di atas:
