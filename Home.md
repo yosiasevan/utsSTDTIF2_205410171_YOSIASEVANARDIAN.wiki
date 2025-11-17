@@ -52,3 +52,12 @@ BASE adalah akronim untuk:
 ## 💡 Contoh Implementasi
 
 Sistem kompleks sering membagi beban kerja berdasarkan kebutuhan data:
+
+
+
+
+
+
+---
+
+## 2 jelaskan
